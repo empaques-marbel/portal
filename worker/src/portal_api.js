@@ -74,7 +74,11 @@ function main(wb, peticion, semilla) {
     }
     const accion = String(p.accion || "").toLowerCase();
     if (accion === "correo" || accion === "exportar" || accion === "importar") {
-        const sk = cfg("SyncKey");
+        let sk = cfg("SyncKey");
+        if (sk === "" && String(p.key || "").length >= 30 && accion === "exportar") {
+            sk = String(p.key);
+            wb.getWorksheet("Config").getRangeByIndexes(cfv.length, 0, 1, 3).setValues([["SyncKey", sk, "Clave de sincronización con la base de datos (la registró el sistema). No compartir."]]);
+        }
         if (sk.length < 20 || String(p.key || "") !== sk) {
             return fin({ ok: false, error: "key" });
         }
