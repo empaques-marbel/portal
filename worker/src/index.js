@@ -184,28 +184,49 @@ export class Marbel extends DurableObject {
         const r = await this.env.AI.toMarkdown([{ name: nombre, blob: new Blob([bytes], { type: tipos[ext] || "application/octet-stream" }) }]);
         texto = String((r && r[0] && r[0].data) || "");
       }
-    } catch (e) { return { ok: false, error: "ia", mensaje: "No pude leer el archivo automáticamente. Capture su pedido a mano." }; }
+    } catch (e) { return { ok: false, error: "ia", mensaje: "No pude leer el archivo automáticamente. Capture su pedido a mano.", detalle: String(e && e.message || e).slice(0, 200) }; }
     texto = texto.replace(/\s+\n/g, "\n").slice(0, 14000);
     if (texto.replace(/\W/g, "").length < 20) return { ok: false, error: "ia", mensaje: "El archivo parece ser una imagen escaneada sin texto. Suba una foto clara (JPG/PNG) o capture a mano." };
     const prods = datos.productos || [];
-    const catalogo = prods.map((p) => `${p.c} | ${p.d} | se vende por ${p.u}${p.f ? ` (caja de ${p.f})` : ""}`).join("\n");
-    const esquema = { type: "object", properties: { oc: { type: "string" }, fecha_requerida: { type: "string" }, items: { type: "array", items: { type: "object", properties: { codigo: { type: "string" }, cantidad: { type: "number" }, texto_oc: { type: "string" } }, required: ["codigo", "cantidad", "texto_oc"] } }, sin_relacion: { type: "array", items: { type: "string" } } }, required: ["oc", "items", "sin_relacion"] };
-    const sistema = "Eres un asistente de captura de pedidos de Empaques Marbel (bolsas y cajas de papel). Recibes el texto de una orden de compra de un cliente y el catálogo de productos que ese cliente puede pedir. Relaciona cada renglón de la OC con UN código del catálogo (por código, medida, descripción o nombre). La cantidad debe ir en la unidad en que se vende en el catálogo: si la OC pide cajas y el producto se vende por pieza/bolsa con 'caja de N', multiplica por N; si la OC pide millares, multiplica por 1000. Si un renglón no corresponde claramente a ningún producto, ponlo en sin_relacion con su texto. 'oc' es el número de orden de compra tal como aparece (vacío si no hay). 'fecha_requerida' es la fecha de entrega solicitada en formato AAAA-MM-DD (vacío si no hay). Responde solo con el JSON.";
+    // 1) La IA solo extrae los renglones de la OC (descripción, cantidad, unidad).
+    const esquema = { type: "object", properties: { oc: { type: "string" }, fecha_requerida: { type: "string" }, renglones: { type: "array", items: { type: "object", properties: { codigo: { type: "string" }, descripcion: { type: "string" }, cantidad: { type: "number" }, unidad: { type: "string" } }, required: ["descripcion", "cantidad", "unidad"] } } }, required: ["oc", "renglones"] };
+    const sistema = "Extraes datos de órdenes de compra de empaques. Devuelve: oc = solo el número o folio de la orden (por ejemplo 'OC-58213' o '4471'), sin nombre de empresa; fecha_requerida = fecha de entrega solicitada en formato AAAA-MM-DD (vacío si no hay); renglones = cada producto pedido con su código si lo trae, descripción completa tal como viene (incluye medidas), cantidad numérica y unidad tal como viene (pzas, cajas, millares, paquetes, etc.). No incluyas notas, totales, impuestos ni direcciones. Responde solo JSON.";
     let out;
     try {
-      const r = await this.env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", { messages: [{ role: "system", content: sistema }, { role: "user", content: "CATÁLOGO DEL CLIENTE (código | descripción | unidad):\n" + catalogo + "\n\nORDEN DE COMPRA:\n" + texto }], response_format: { type: "json_schema", json_schema: esquema }, max_tokens: 1500, temperature: 0 });
+      const r = await this.env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", { messages: [{ role: "system", content: sistema }, { role: "user", content: texto }], response_format: { type: "json_schema", json_schema: esquema }, max_tokens: 1500, temperature: 0 });
       out = r && r.response; if (typeof out === "string") out = JSON.parse(out.replace(/^```(json)?|```$/g, ""));
-    } catch (e) { return { ok: false, error: "ia", mensaje: "No pude interpretar la orden de compra. Capture su pedido a mano." }; }
-    const porCodigo = new Map(prods.map((p) => [String(p.c).toUpperCase(), p]));
-    const items = []; const otros = (out && Array.isArray(out.sin_relacion) ? out.sin_relacion : []).map(String).slice(0, 20);
-    for (const it of (out && Array.isArray(out.items) ? out.items : [])) {
-      const p = porCodigo.get(String(it.codigo || "").trim().toUpperCase());
-      const q = Math.round(Number(it.cantidad) || 0);
-      if (!p || q <= 0) { if (it.texto_oc) otros.push(String(it.texto_oc)); continue; }
-      const ya = items.find((x) => x.c === p.c); if (ya) ya.q += q; else items.push({ c: p.c, q, txt: String(it.texto_oc || "").slice(0, 120) });
+    } catch (e) { return { ok: false, error: "ia", mensaje: "No pude interpretar la orden de compra. Capture su pedido a mano.", detalle: String(e && e.message || e).slice(0, 200) }; }
+    // 2) El sistema relaciona cada renglón con el catálogo del cliente (medidas + palabras clave).
+    const norm = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+    const medidas = (t) => { const m = norm(t).replace(/,/g, ".").match(/\d+(?:\.\d+)?\s*(?:x\s*\d+(?:\.\d+)?){1,2}/g) || []; return m.map((x) => x.replace(/\s/g, "").split("x").map(Number).sort((a, b) => a - b).join("x")); };
+    const palabras = (t) => new Set(norm(t).split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !/^\d+$/.test(w) && !["con", "para", "papel", "grs", "pzas", "pzs", "impresion", "tinta"].includes(w)));
+    const idx = prods.map((p) => ({ p, med: medidas(p.d), pal: palabras(p.c + " " + p.d) }));
+    const items = []; const otros = [];
+    for (const r0 of (out && Array.isArray(out.renglones) ? out.renglones : []).slice(0, 40)) {
+      const desc = String(r0.descripcion || ""); const cod = String(r0.codigo || "").trim().toUpperCase();
+      const q0 = Number(r0.cantidad) || 0; const un = norm(r0.unidad);
+      if (q0 <= 0) continue;
+      let mejor = null, pts = 0;
+      for (const x of idx) {
+        let s = 0;
+        if (cod && String(x.p.c).toUpperCase() === cod) s += 100;
+        const md = medidas(desc); if (md.length && x.med.length) { if (md.some((m) => x.med.includes(m))) s += 50; else s -= 20; }
+        const pw = palabras(desc); let comun = 0; pw.forEach((w) => { if (x.pal.has(w)) comun++; }); s += comun * 6;
+        if (/lisa/.test(norm(desc)) !== /lisa/.test(norm(x.p.d))) s -= 15;
+        if (s > pts) { pts = s; mejor = x.p; }
+      }
+      const texto0 = (desc + " · " + q0 + " " + (r0.unidad || "")).slice(0, 140);
+      if (!mejor || pts < 30) { otros.push(texto0); continue; }
+      const enCajas = /caj|cj|box/.test(un); const enMillar = /millar|mil\b/.test(un);
+      const uP = norm(mejor.u); let q = q0;
+      if (enMillar) q = q0 * 1000;
+      if (enCajas && !uP.startsWith("caj")) { if (mejor.f) q = q0 * mejor.f; else { otros.push(mejor.c + ": la OC pide " + q0 + " " + (r0.unidad || "cajas") + "; indique la cantidad en " + mejor.u + "s"); continue; } }
+      if (!enCajas && uP.startsWith("caj") && /pz|pieza|bolsa/.test(un)) { const f = Number((String(mejor.d).match(/(\d{2,5})\s*(pz|pzas|pzs)\b/i) || [])[1]) || 0; if (f) q = Math.ceil(q0 / f); else { otros.push(mejor.c + ": la OC pide " + q0 + " " + r0.unidad + "; indique la cantidad en cajas"); continue; } }
+      q = Math.round(q);
+      const ya = items.find((x) => x.c === mejor.c); if (ya) ya.q += q; else items.push({ c: mejor.c, q, txt: texto0 });
     }
     const f = String((out && out.fecha_requerida) || "").match(/^\d{4}-\d{2}-\d{2}$/) ? out.fecha_requerida : "";
-    return { ok: true, oc: String((out && out.oc) || "").slice(0, 40), fecha: f, items, otros };
+    return { ok: true, oc: String((out && out.oc) || "").replace(/^(orden de compra|oc)\s+(no\.?|#)?\s*/i, "").slice(0, 40), fecha: f, items, otros };
   }
 
   async flujo(cuerpo) {
