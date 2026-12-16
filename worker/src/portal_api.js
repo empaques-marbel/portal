@@ -100,8 +100,12 @@ function main(wb, peticion, semilla) {
                 return [];
             } const u = w.getUsedRange(); return u ? u.getValues() : []; };
             const nuevos = pe.slice(1).filter(r => String(r[iId]).trim() === "" && String(r[0]).trim() !== "");
-            const ex = { ok: true, config: hojaV("Config"), existencias: hojaV("Existencias"), contactos: vals("TablaContactosInv"), productos: vals("TablaProductos"), edo: vals("TablaEdoCuenta"), equipo: vals("TablaEquipo"), produccion: vals("TablaProduccion"), encabezado: hpe, nuevos: nuevos };
-            return { respuesta: JSON.stringify(ex), correos: correos, archivo: archivo, bind: bind };
+            const partes = ["\"ok\":true"];
+            [["config", "Config"], ["existencias", "Existencias"]].forEach(x => { partes.push("\"" + x[0] + "\":" + JSON.stringify(hojaV(x[1]))); });
+            [["contactos", "TablaContactosInv"], ["productos", "TablaProductos"], ["edo", "TablaEdoCuenta"], ["equipo", "TablaEquipo"], ["produccion", "TablaProduccion"]].forEach(x => { partes.push("\"" + x[0] + "\":" + JSON.stringify(vals(x[1]))); });
+            partes.push("\"encabezado\":" + JSON.stringify(hpe));
+            partes.push("\"nuevos\":" + JSON.stringify(nuevos));
+            return { respuesta: "{" + partes.join(",") + "}", correos: correos, archivo: archivo, bind: bind };
         }
         const enc = (Array.isArray(p.encabezado) ? p.encabezado : []).map(x => String(x).trim().toLowerCase());
         const filas = Array.isArray(p.filas) ? p.filas : [];
