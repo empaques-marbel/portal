@@ -226,7 +226,7 @@ export class Marbel extends DurableObject {
       const ya = items.find((x) => x.c === mejor.c); if (ya) ya.q += q; else items.push({ c: mejor.c, q, txt: texto0 });
     }
     const f = String((out && out.fecha_requerida) || "").match(/^\d{4}-\d{2}-\d{2}$/) ? out.fecha_requerida : "";
-    return { ok: true, oc: String((out && out.oc) || "").replace(/^(orden de compra|oc)\s+(no\.?|#)?\s*/i, "").slice(0, 40), fecha: f, items, otros };
+    return { ok: true, oc: ((String((out && out.oc) || "").match(/[A-Za-z]{0,5}[-\s]?\d[\w\-\/]*/) || [""])[0]).trim().slice(0, 40), fecha: f, items, otros };
   }
 
   async flujo(cuerpo) {
