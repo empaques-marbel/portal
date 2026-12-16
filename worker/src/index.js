@@ -96,7 +96,7 @@ export class Marbel extends DurableObject {
       const est = this.cargar();
       const P = est.tablas.TablaPedidos;
       const C = est.tablas.TablaContactosInv; const hc = C ? C.datos[0].map((x) => String(x)) : []; const it = hc.map((x) => x.toLowerCase()).indexOf("token");
-      return json({ ok: true, columnasContactos: hc, conToken: C && it >= 0 ? C.datos.slice(1).filter((r) => String(r[it]).trim().length >= 24).length : 0, tablas: Object.keys(est.tablas), hojas: Object.keys(est.hojas), pedidos: P ? P.datos.length - 1 : 0, contactos: est.tablas.TablaContactosInv ? est.tablas.TablaContactosInv.datos.length - 1 : 0, ultimaSincronizacion: est.meta.ultSync || "nunca" });
+      return json({ ok: true, columnasContactos: hc, conToken: C && it >= 0 ? C.datos.slice(1).filter((r) => String(r[it]).trim().length >= 24).length : 0, tablas: Object.fromEntries(Object.entries(est.tablas).map(([k, v]) => [k, String(v.datos[0].slice(0, 3)) + " (" + (v.datos.length - 1) + ")"])), hojas: Object.keys(est.hojas), pedidos: P ? P.datos.length - 1 : 0, contactos: est.tablas.TablaContactosInv ? est.tablas.TablaContactosInv.datos.length - 1 : 0, ultimaSincronizacion: est.meta.ultSync || "nunca" });
     }
     if (url.pathname === "/sincronizar") return this.sincronizar(await request.text());
     return this.api(await request.text());
