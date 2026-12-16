@@ -922,6 +922,29 @@ function main(wb, peticion, semilla) {
         }
         prods.push(pr0);
     }
+    {
+        const asig = new Set(prods.map(x => x.c.toUpperCase()));
+        const lisas = [];
+        for (let i = 1; i < ev.length; i++) {
+            const c = String(ev[i][eCod]).trim();
+            const cu = c.toUpperCase();
+            if (!/^(LK|LB|LOC)/.test(cu) || asig.has(cu)) {
+                continue;
+            }
+            const nomL = String(ev[i][eNom]).trim();
+            if (!/bolsa/i.test(nomL) || /bobina|^\s*caja/i.test(nomL) || /^[^,]{3,40},\s*(bolsa|caja|papeleta)/i.test(nomL)) {
+                continue;
+            }
+            const v = eBal >= 0 ? Number(ev[i][eBal]) : Number(ev[i][eInv]);
+            if (!(v >= 1)) {
+                continue;
+            }
+            asig.add(cu);
+            lisas.push({ c: c, d: nomL, disp: Math.floor(v), u: String(ev[i][eUn]).trim().toLowerCase() || "paquete", lisa: true });
+        }
+        lisas.sort((a, b) => a.d.localeCompare(b.d));
+        lisas.forEach(x => { prods.push(x); });
+    }
     const tP = wb.getTable("TablaPedidos");
     {
         const hh = tP.getHeaderRowRange().getValues()[0].map(x => String(x).trim().toLowerCase());
@@ -998,7 +1021,13 @@ function main(wb, peticion, semilla) {
             peds.push({ folio: String(r[q("folio")]), oc: String(r[q("occliente")]), codigo: String(r[q("codigo")]), d: String(r[q("descripcion")]).slice(0, 80), cant: Number(r[q("cantidad")]) || 0, u: String(r[q("unidad")]).toLowerCase(), est: e === "" ? "Recibido" : e, prod: esProd, fecha: fCorta(aMs(r[q("fechasolicitud")])), extra: emb ? (String(r[q("guia")]) + (fet !== "" ? " · " + fet : "")) : (el === "programado" && q("fechaentrega") >= 0 && String(r[q("fechaentrega")]) !== "" ? "Entrega programada " + (typeof r[q("fechaentrega")] === "number" ? fCorta(aMs(r[q("fechaentrega")])) : String(r[q("fechaentrega")])) : (frt !== "" ? "Requerido " + frt : "")) });
         }
         bitacora(no, cli, accion, "OK", "");
-        const resp = { ok: true, cliente: cli, no: no, vendedor: vend, correoVendedor: correoVend, vencida: vencida, productos: prods, pedidos: peds };
+        const resp = { ok: true, cliente: cli, no: no, vendedor: vend, correoVendedor: correoVend, vencida: vencida, productos: prods.map(x => { if (!x.lisa || x.disp <= 300) {
+                return x;
+            } const y = { c: x.c, d: x.d, disp: 300, u: x.u, lisa: true, mas: true }; if (x.ult) {
+                y.ult = x.ult;
+            } if (x.cada) {
+                y.cada = x.cada;
+            } return y; }), pedidos: peds };
         if (ultimo) {
             resp.ultimo = ultimo;
         }

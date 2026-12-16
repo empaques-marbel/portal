@@ -109,6 +109,7 @@ export class Marbel extends DurableObject {
     try { pet = JSON.parse(texto || "{}"); } catch (e) { return json({ ok: false, error: "peticion" }); }
     const accion = String(pet.accion || "").toLowerCase();
     if (accion === "exportar" || accion === "importar" || accion === "correo") return json({ ok: false, error: "peticion" });
+    if (accion === "leeroc") return json(await this.leerOC(pet));
 
     // Corre el mismo script del Excel sobre la copia en memoria. Es síncrono: nadie más escribe mientras corre.
     const sucias = new Set();
@@ -140,6 +141,57 @@ export class Marbel extends DurableObject {
     }
     if (salida.bind) return json(await this.bind(salida.bind));
     return new Response(salida.respuesta, { headers: { "Content-Type": "application/json; charset=utf-8", ...CORS } });
+  }
+
+  // Lee una orden de compra (PDF o foto) con Workers AI y la convierte en renglones del catálogo del cliente.
+  async leerOC(pet) {
+    const est = this.cargar();
+    let datos;
+    try { datos = JSON.parse(portalApi(crearLibro(est, () => {}), JSON.stringify({ accion: "datos", c: pet.c, s: pet.s }), "0".repeat(64)).respuesta); } catch (e) { return { ok: false, error: "interno" }; }
+    if (!datos.ok) return datos;
+    const hoy = new Date().toISOString().slice(0, 10);
+    this.usoIA = this.usoIA && this.usoIA.dia === hoy ? this.usoIA : { dia: hoy, n: {} };
+    const n = (this.usoIA.n[datos.no] || 0) + 1; this.usoIA.n[datos.no] = n;
+    if (n > 25) return { ok: false, error: "ia", mensaje: "Alcanzó el límite de lecturas automáticas de hoy. Capture su pedido a mano." };
+    if (!this.env.AI) return { ok: false, error: "ia", mensaje: "La lectura automática no está disponible." };
+    const nombre = String(pet.archivo || "oc.pdf"); const ext = (nombre.split(".").pop() || "").toLowerCase();
+    let bytes; try { const b = atob(String(pet.b64 || "")); bytes = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) bytes[i] = b.charCodeAt(i); } catch (e) { return { ok: false, error: "ia", mensaje: "No pude abrir el archivo." }; }
+    if (bytes.length < 100 || bytes.length > 6 * 1024 * 1024) return { ok: false, error: "ia", mensaje: "El archivo está vacío o es demasiado grande." };
+    let texto = "";
+    try {
+      if (["png", "jpg", "jpeg", "webp"].includes(ext)) {
+        const pide = { messages: [{ role: "user", content: "Transcribe completo y en orden el texto de esta orden de compra: encabezado (número de orden, fecha, cliente) y cada renglón de la tabla de productos con código, descripción, cantidad y unidad. Solo transcribe, no resumas." }], image: [...bytes], max_tokens: 2048 };
+        let r;
+        try { r = await this.env.AI.run("@cf/meta/llama-3.2-11b-vision-instruct", pide); }
+        catch (e) { if (/agree/i.test(String(e && e.message))) { await this.env.AI.run("@cf/meta/llama-3.2-11b-vision-instruct", { prompt: "agree" }); r = await this.env.AI.run("@cf/meta/llama-3.2-11b-vision-instruct", pide); } else throw e; }
+        texto = String((r && (r.response || r.description)) || "");
+      } else {
+        const tipos = { pdf: "application/pdf", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", xls: "application/vnd.ms-excel", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" };
+        const r = await this.env.AI.toMarkdown([{ name: nombre, blob: new Blob([bytes], { type: tipos[ext] || "application/octet-stream" }) }]);
+        texto = String((r && r[0] && r[0].data) || "");
+      }
+    } catch (e) { return { ok: false, error: "ia", mensaje: "No pude leer el archivo automáticamente. Capture su pedido a mano." }; }
+    texto = texto.replace(/\s+\n/g, "\n").slice(0, 14000);
+    if (texto.replace(/\W/g, "").length < 20) return { ok: false, error: "ia", mensaje: "El archivo parece ser una imagen escaneada sin texto. Suba una foto clara (JPG/PNG) o capture a mano." };
+    const prods = datos.productos || [];
+    const catalogo = prods.map((p) => `${p.c} | ${p.d} | se vende por ${p.u}${p.f ? ` (caja de ${p.f})` : ""}`).join("\n");
+    const esquema = { type: "object", properties: { oc: { type: "string" }, fecha_requerida: { type: "string" }, items: { type: "array", items: { type: "object", properties: { codigo: { type: "string" }, cantidad: { type: "number" }, texto_oc: { type: "string" } }, required: ["codigo", "cantidad", "texto_oc"] } }, sin_relacion: { type: "array", items: { type: "string" } } }, required: ["oc", "items", "sin_relacion"] };
+    const sistema = "Eres un asistente de captura de pedidos de Empaques Marbel (bolsas y cajas de papel). Recibes el texto de una orden de compra de un cliente y el catálogo de productos que ese cliente puede pedir. Relaciona cada renglón de la OC con UN código del catálogo (por código, medida, descripción o nombre). La cantidad debe ir en la unidad en que se vende en el catálogo: si la OC pide cajas y el producto se vende por pieza/bolsa con 'caja de N', multiplica por N; si la OC pide millares, multiplica por 1000. Si un renglón no corresponde claramente a ningún producto, ponlo en sin_relacion con su texto. 'oc' es el número de orden de compra tal como aparece (vacío si no hay). 'fecha_requerida' es la fecha de entrega solicitada en formato AAAA-MM-DD (vacío si no hay). Responde solo con el JSON.";
+    let out;
+    try {
+      const r = await this.env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", { messages: [{ role: "system", content: sistema }, { role: "user", content: "CATÁLOGO DEL CLIENTE (código | descripción | unidad):\n" + catalogo + "\n\nORDEN DE COMPRA:\n" + texto }], response_format: { type: "json_schema", json_schema: esquema }, max_tokens: 1500, temperature: 0 });
+      out = r && r.response; if (typeof out === "string") out = JSON.parse(out.replace(/^```(json)?|```$/g, ""));
+    } catch (e) { return { ok: false, error: "ia", mensaje: "No pude interpretar la orden de compra. Capture su pedido a mano." }; }
+    const porCodigo = new Map(prods.map((p) => [String(p.c).toUpperCase(), p]));
+    const items = []; const otros = (out && Array.isArray(out.sin_relacion) ? out.sin_relacion : []).map(String).slice(0, 20);
+    for (const it of (out && Array.isArray(out.items) ? out.items : [])) {
+      const p = porCodigo.get(String(it.codigo || "").trim().toUpperCase());
+      const q = Math.round(Number(it.cantidad) || 0);
+      if (!p || q <= 0) { if (it.texto_oc) otros.push(String(it.texto_oc)); continue; }
+      const ya = items.find((x) => x.c === p.c); if (ya) ya.q += q; else items.push({ c: p.c, q, txt: String(it.texto_oc || "").slice(0, 120) });
+    }
+    const f = String((out && out.fecha_requerida) || "").match(/^\d{4}-\d{2}-\d{2}$/) ? out.fecha_requerida : "";
+    return { ok: true, oc: String((out && out.oc) || "").slice(0, 40), fecha: f, items, otros };
   }
 
   async flujo(cuerpo) {

@@ -6,6 +6,9 @@ workers_dev = true
 [vars]
 FLOW_URL = "https://default682655085f934395823cae5b86e898.e2.environment.api.powerplatform.com:443/powerautomate/automations/direct/cu/12/workflows/cf99668ef5b5409799378850b4e736ab/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=nHJg_gKF_UmTZH6Sk6LVvppT86-kGMMbyGtMoHlkzdE"
 
+[ai]
+binding = "AI"
+
 [[durable_objects.bindings]]
 name = "MARBEL"
 class_name = "Marbel"
