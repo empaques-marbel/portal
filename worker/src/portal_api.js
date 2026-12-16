@@ -459,7 +459,7 @@ function main(wb, peticion, semilla) {
                     vacias.push(i);
                     continue;
                 }
-                const nf = Number(f.replace(/\D/g, "")) || 0;
+                const nf = Number((f.match(/\d+/) || ["0"])[0]) || 0;
                 if (nf > maxF) {
                     maxF = nf;
                 }
@@ -607,14 +607,32 @@ function main(wb, peticion, semilla) {
                     pon(i, "surtidopor", eNom);
                     n++;
                 });
-                nuevas.forEach(f => { const g = f.slice(); while (g.length < pd[0].length) {
-                    g.push("");
-                } tP.addRow(-1, g.slice(0, pd[0].length)); });
                 if (n === 0) {
                     return nega("No se surtió nada: revise las cantidades.");
                 }
-                bitacora(eNo, eNom, accion, "OK", fo + " · " + n + " renglón(es)" + (parc ? " · " + parc + " parcial(es)" : ""));
-                return finE({ ok: true, mensaje: fo + ": " + n + " renglón(es) surtidos" + (parc ? "; " + parc + " parcial(es), el resto queda pendiente" : "") + ". Imprima packing list y factura." });
+                const base = fo.split(".")[0];
+                let sufM = 1;
+                for (let k = 1; k < pd.length; k++) {
+                    const f0 = String(pd[k][q("folio")]).trim();
+                    if (f0.split(".")[0] === base) {
+                        const sx = Number(f0.split(".")[1] || "1") || 1;
+                        if (sx > sufM) {
+                            sufM = sx;
+                        }
+                    }
+                }
+                const sub = base + "." + (sufM + 1);
+                const quedan = fs.filter(i => { const x = sv(i, "estatus").toLowerCase(); return antes(x) || x === "por producir"; });
+                const hayResto = nuevas.length > 0 || quedan.length > 0;
+                if (hayResto) {
+                    nuevas.forEach(f => { f[q("folio")] = sub; });
+                    quedan.forEach(i => { pon(i, "folio", sub); pon(i, "notasinternas", (sv(i, "notasinternas") + " · Pasa a " + sub + " (pendiente de " + fo + ")").replace(/^ · /, "")); });
+                }
+                nuevas.forEach(f => { const g = f.slice(); while (g.length < pd[0].length) {
+                    g.push("");
+                } tP.addRow(-1, g.slice(0, pd[0].length)); });
+                bitacora(eNo, eNom, accion, "OK", fo + " · " + n + " renglón(es)" + (hayResto ? " · pendiente en " + sub : ""));
+                return finE({ ok: true, mensaje: fo + ": " + n + " renglón(es) surtidos." + (hayResto ? " Lo pendiente quedó como " + sub + " (otra factura y otro packing list cuando salga)." : "") + " Imprima packing list y factura de " + fo + "." });
             }
             const surt = fs.filter(i => { const x = sv(i, "estatus").toLowerCase(); return x === "surtido" || x === "programado"; });
             if (accion === "factura") {
@@ -1315,7 +1333,7 @@ function main(wb, peticion, semilla) {
             vacias.push(i);
             continue;
         }
-        const n = Number(f.replace(/[^0-9]/g, ""));
+        const n = Number((f.match(/\d+/) || ["0"])[0]);
         if (n > maxN) {
             maxN = n;
         }
