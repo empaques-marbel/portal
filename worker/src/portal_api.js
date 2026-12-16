@@ -347,7 +347,7 @@ function main(wb, peticion, semilla) {
         } }); correos.push(modoPrueba ? { para: correoPrueba, cc: "", responder: correoVend, asunto: "[PRUEBA - iría a: " + (correoCli || "SIN CORREO") + " | CC: " + ccs.join(", ") + "] " + asunto, cuerpo: cuerpo } : { para: correoCli !== "" ? correoCli : correoVend, cc: ccs.join(";"), responder: correoVend, asunto: asunto, cuerpo: cuerpo }); return modoPrueba ? correoPrueba + " (modo prueba)" : (correoCli || correoVend); };
         const nega = (m) => { bitacora(eNo, eNom, accion, "Rechazado", (fo + " " + m).slice(0, 190)); return finE({ ok: false, error: "op", mensaje: m }); };
         if (accion !== "datos") {
-            const permisos = [["liberar", "cobranza"], ["cancelar", "cobranza"], ["surtir", "almac"], ["packing", "almac"], ["factura", "cobranza"], ["facturada", "cobranza"], ["descarga", "almac|cobranza|log"], ["impresos", "almac"], ["programar", "log"], ["embarcar", "log"], ["producido", "producc"], ["ocprog", "venta|cobranza"]];
+            const permisos = [["liberar", "cobranza"], ["cancelar", "cobranza"], ["surtir", "almac"], ["packing", "almac"], ["factura", "cobranza"], ["facturada", "cobranza"], ["descarga", "almac|cobranza|log"], ["impresos", "almac"], ["programar", "log"], ["embarcar", "log"], ["producido", "producc"], ["ocprog", "venta|cobranza"], ["reporte", "almac|cobranza|log|producc|venta"]];
             let ok = false;
             let existe = false;
             permisos.forEach(x => { if (x[0] === accion) {
@@ -362,6 +362,38 @@ function main(wb, peticion, semilla) {
             if (!ok) {
                 return nega("Su área no tiene permiso para esta acción.");
             }
+        }
+        if (accion === "reporte") {
+            const dI = Date.parse(String(p.desde || "") + "T00:00:00Z");
+            const hI = Date.parse(String(p.hasta || "") + "T00:00:00Z");
+            if (isNaN(dI) || isNaN(hI) || hI < dI) {
+                return nega("Elija un rango de fechas válido.");
+            }
+            if (hI - dI > 400 * 86400000) {
+                return nega("El rango máximo es de 13 meses.");
+            }
+            const campo = { solicitud: "fechasolicitud", requerida: "fecharequerida", embarque: "fechaembarque" }[String(p.campo || "embarque")] || "fechaembarque";
+            const cols = ["folio", "fechasolicitud", "fecharequerida", "fechaembarque", "nocliente", "cliente", "occliente", "codigo", "descripcion", "cantidad", "unidad", "estatus", "factura", "guia", "vendedor", "ocprog"];
+            const rep = [];
+            for (let i = 1; i < pd.length && rep.length < 5000; i++) {
+                if (sv(i, "folio") === "") {
+                    continue;
+                }
+                const ms = aMs(pd[i][q(campo)]);
+                if (!ms || ms < dI || ms > hI + 86399999) {
+                    continue;
+                }
+                rep.push(cols.map(k => { if (q(k) < 0) {
+                    return "";
+                } const v = pd[i][q(k)]; if (k.startsWith("fecha")) {
+                    const m2 = aMs(v);
+                    return m2 ? new Date(m2).toISOString().slice(0, 10) : "";
+                } if (k === "cantidad") {
+                    return Number(v) || 0;
+                } return String(v == null ? "" : v).trim(); }));
+            }
+            bitacora(eNo, eNom, accion, "OK", campo + " " + p.desde + " a " + p.hasta + " · " + rep.length);
+            return finE({ ok: true, rep: rep });
         }
         if (accion === "descarga") {
             const fd = String((Array.isArray(p.facts) ? p.facts[0] : "") || "").trim().toUpperCase().replace(/\s+/g, "").slice(0, 20);
@@ -765,11 +797,7 @@ function main(wb, peticion, semilla) {
                 continue;
             }
             if (x === "embarcado") {
-                const fe = pd[i][q("fechaembarque")];
-                const ms = typeof fe === "number" ? aMs(fe) : aMs(String(fe));
-                if (ms < limite) {
-                    continue;
-                }
+                continue;
             }
             let g = grupos.get(f);
             if (!g) {
