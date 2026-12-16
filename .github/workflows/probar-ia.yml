@@ -1,0 +1,18 @@
+name: Probar lectura de OC con IA
+on:
+  workflow_dispatch:
+jobs:
+  probar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Mandar OC de prueba (PDF y foto) al cliente de prueba 9999
+        env:
+          SYNC_KEY: ${{ secrets.SYNC_KEY }}
+        run: |
+          for f in oc_prueba.pdf oc_prueba.jpg; do
+            b64=$(base64 -w0 "pruebas/$f")
+            printf '{"key":"%s","no":"9999","archivo":"%s","b64":"%s"}' "$SYNC_KEY" "$f" "$b64" > cuerpo.json
+            echo "== $f"
+            curl -s -m 120 -X POST https://marbel-api.enrique-6d2.workers.dev/prueba-ia -H 'Content-Type: text/plain' --data-binary @cuerpo.json; echo
+          done

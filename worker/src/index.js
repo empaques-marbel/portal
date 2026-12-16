@@ -20,6 +20,7 @@ export default {
     const stub = env.MARBEL.get(env.MARBEL.idFromName("principal"));
     if (url.pathname === "/salud") return stub.fetch("https://do/salud");
     if (url.pathname === "/sincronizar") return stub.fetch("https://do/sincronizar", { method: "POST", body: await request.text() });
+    if (url.pathname === "/prueba-ia") return stub.fetch("https://do/prueba-ia", { method: "POST", body: await request.text() });
     if (request.method !== "POST") return json({ ok: false, error: "metodo" }, 405);
     return stub.fetch("https://do/api", { method: "POST", body: await request.text() });
   },
@@ -99,6 +100,19 @@ export class Marbel extends DurableObject {
       return json({ ok: true, columnasContactos: hc, conToken: C && it >= 0 ? C.datos.slice(1).filter((r) => String(r[it]).trim().length >= 24).length : 0, tablas: Object.fromEntries(Object.entries(est.tablas).map(([k, v]) => [k, String(v.datos[0].slice(0, 3)) + " (" + (v.datos.length - 1) + ")"])), hojas: Object.keys(est.hojas), pedidos: P ? P.datos.length - 1 : 0, contactos: est.tablas.TablaContactosInv ? est.tablas.TablaContactosInv.datos.length - 1 : 0, ultimaSincronizacion: est.meta.ultSync || "nunca" });
     }
     if (url.pathname === "/sincronizar") return this.sincronizar(await request.text());
+    if (url.pathname === "/prueba-ia") {
+      let pet = {}; try { pet = JSON.parse(await request.text()); } catch (e) {}
+      if (!this.env.SYNC_KEY || pet.key !== this.env.SYNC_KEY) return json({ ok: false, error: "key" }, 403);
+      const est = this.cargar(); const C = est.tablas.TablaContactosInv; const h = C.datos[0].map((x) => String(x).trim().toLowerCase());
+      const fila = C.datos.find((r, i) => i > 0 && String(r[h.indexOf("nocliente")]).trim() === String(pet.no));
+      if (!fila) return json({ ok: false, error: "cliente" });
+      const s = "prueba" + crypto.randomUUID().replace(/-/g, "") + crypto.randomUUID().replace(/-/g, "");
+      const S = est.tablas.TablaSeguridad; S.datos.push(["Sesion", String(pet.no), s, Date.now() + 120000, 0, "Activa", Date.now()]);
+      const t0 = Date.now();
+      const r = await this.leerOC({ c: String(fila[h.indexOf("token")]), s, archivo: pet.archivo, b64: pet.b64 });
+      S.datos = S.datos.filter((x) => x[2] !== s);
+      return json(Object.assign({ ms: Date.now() - t0 }, r));
+    }
     return this.api(await request.text());
   }
 
