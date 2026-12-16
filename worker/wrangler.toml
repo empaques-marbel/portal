@@ -1,0 +1,19 @@
+name = "marbel-api"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[vars]
+FLOW_URL = "https://default682655085f934395823cae5b86e898.e2.environment.api.powerplatform.com:443/powerautomate/automations/direct/cu/12/workflows/cf99668ef5b5409799378850b4e736ab/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=nHJg_gKF_UmTZH6Sk6LVvppT86-kGMMbyGtMoHlkzdE"
+
+[[durable_objects.bindings]]
+name = "MARBEL"
+class_name = "Marbel"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Marbel"]
+
+# Sincroniza con el Excel cada 30 minutos de 6:00 a 21:30 (hora de Monterrey = UTC-6)
+[triggers]
+crons = ["*/30 12-23 * * *", "*/30 0-3 * * *"]

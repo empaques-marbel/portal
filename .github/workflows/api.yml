@@ -1,0 +1,31 @@
+name: Publicar API (Cloudflare)
+on:
+  push:
+    branches: [main]
+    paths: ["worker/**", ".github/workflows/api.yml"]
+  workflow_dispatch:
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: worker
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Publicar el Worker
+        run: npx --yes wrangler@4 deploy 2>&1 | tee deploy.log
+      - name: Guardar llaves (Bind y sincronización)
+        env:
+          BIND_KEY: ${{ secrets.BIND_KEY }}
+          SYNC_KEY: ${{ secrets.SYNC_KEY }}
+        run: |
+          if [ -n "$BIND_KEY" ]; then printf '%s' "$BIND_KEY" | npx --yes wrangler@4 secret put BIND_KEY; fi
+          if [ -n "$SYNC_KEY" ]; then printf '%s' "$SYNC_KEY" | npx --yes wrangler@4 secret put SYNC_KEY; fi
+      - name: Dirección de la API
+        run: grep -o 'https://[a-z0-9.-]*workers.dev' deploy.log | head -1 || true
