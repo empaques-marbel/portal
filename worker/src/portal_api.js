@@ -279,7 +279,7 @@ function main(wb, peticion, semilla) {
         const tP = wb.getTable("TablaPedidos");
         {
             const hh = tP.getHeaderRowRange().getValues()[0].map(x => String(x).trim().toLowerCase());
-            ["CantidadSurtida", "FechaSurtido", "SurtidoPor", "FechaEntrega", "AvisoEntrega", "LiberadoPor", "PackingList", "Factura", "DocsImpresos"].forEach(c => { if (hh.indexOf(c.toLowerCase()) < 0) {
+            ["CantidadSurtida", "FechaSurtido", "SurtidoPor", "FechaEntrega", "AvisoEntrega", "LiberadoPor", "PackingList", "Factura", "DocsImpresos", "OCProg"].forEach(c => { if (hh.indexOf(c.toLowerCase()) < 0) {
                 tP.addColumn(-1, undefined, c);
             } });
         }
@@ -347,7 +347,7 @@ function main(wb, peticion, semilla) {
         } }); correos.push(modoPrueba ? { para: correoPrueba, cc: "", responder: correoVend, asunto: "[PRUEBA - iría a: " + (correoCli || "SIN CORREO") + " | CC: " + ccs.join(", ") + "] " + asunto, cuerpo: cuerpo } : { para: correoCli !== "" ? correoCli : correoVend, cc: ccs.join(";"), responder: correoVend, asunto: asunto, cuerpo: cuerpo }); return modoPrueba ? correoPrueba + " (modo prueba)" : (correoCli || correoVend); };
         const nega = (m) => { bitacora(eNo, eNom, accion, "Rechazado", (fo + " " + m).slice(0, 190)); return finE({ ok: false, error: "op", mensaje: m }); };
         if (accion !== "datos") {
-            const permisos = [["liberar", "cobranza"], ["cancelar", "cobranza"], ["surtir", "almac"], ["packing", "almac"], ["factura", "cobranza"], ["facturada", "cobranza"], ["descarga", "almac|cobranza|log"], ["impresos", "almac"], ["programar", "log"], ["embarcar", "log"], ["producido", "producc"]];
+            const permisos = [["liberar", "cobranza"], ["cancelar", "cobranza"], ["surtir", "almac"], ["packing", "almac"], ["factura", "cobranza"], ["facturada", "cobranza"], ["descarga", "almac|cobranza|log"], ["impresos", "almac"], ["programar", "log"], ["embarcar", "log"], ["producido", "producc"], ["ocprog", "venta|cobranza"]];
             let ok = false;
             let existe = false;
             permisos.forEach(x => { if (x[0] === accion) {
@@ -372,6 +372,161 @@ function main(wb, peticion, semilla) {
             bind = "Serie eq '" + md[1] + "' and Number eq " + md[2];
             bitacora(eNo, eNom, accion, "OK", fd);
             return finE({ ok: true, f: fd });
+        }
+        const evE = wb.getWorksheet("Existencias").getUsedRange().getValues();
+        const heE = evE[0].map(x => String(x).trim().toLowerCase());
+        const ceE = (k) => { for (let j = 0; j < heE.length; j++) {
+            if (heE[j].startsWith(k)) {
+                return j;
+            }
+        } return -1; };
+        const eCodE = ceE("código") >= 0 ? ceE("código") : ceE("codigo");
+        const eNomE = ceE("nombre");
+        const eUnE = ceE("unidad");
+        const existI = new Map();
+        for (let i = 1; i < evE.length; i++) {
+            const c = String(evE[i][eCodE]).trim().toUpperCase();
+            if (c !== "" && !existI.has(c)) {
+                existI.set(c, i);
+            }
+        }
+        const catalogoDe = (no) => { const out = []; const ya = new Set(); for (let i = 1; i < pv.length; i++) {
+            if (String(pv[i][3]).trim() !== no || String(pv[i][5]).trim().toLowerCase().startsWith("s")) {
+                continue;
+            }
+            const c = String(pv[i][0]).trim();
+            if (c === "" || ya.has(c.toUpperCase())) {
+                continue;
+            }
+            ya.add(c.toUpperCase());
+            const k = existI.get(c.toUpperCase());
+            const nom = k !== undefined ? String(evE[k][eNomE]).trim() || String(pv[i][1]) : String(pv[i][1]);
+            const un = k !== undefined ? String(evE[k][eUnE]).trim().toLowerCase() || "pieza" : "pieza";
+            out.push({ c: c, d: nom, u: un, f: factor(c, nom, un) });
+        } return out; };
+        const lisasCat = () => { const out = []; for (let i = 1; i < evE.length; i++) {
+            const c = String(evE[i][eCodE]).trim();
+            if (!/^(LK|LB|LOC)/i.test(c)) {
+                continue;
+            }
+            const nomL = String(evE[i][eNomE]).trim();
+            if (!/bolsa/i.test(nomL) || /bobina|^\s*caja/i.test(nomL) || /^[^,]{3,40},\s*(bolsa|caja|papeleta)/i.test(nomL)) {
+                continue;
+            }
+            out.push({ c: c, d: nomL, u: String(evE[i][eUnE]).trim().toLowerCase() || "caja", f: 0 });
+        } out.sort((a, b) => a.d.localeCompare(b.d)); return out; };
+        if (accion === "ocprog") {
+            const no = String(p.no || "").trim();
+            let fc = -1;
+            for (let i = 1; i < cv.length; i++) {
+                if (String(cv[i][hc.indexOf("nocliente")]).trim() === no) {
+                    fc = i;
+                }
+            }
+            if (fc < 0) {
+                return nega("Elija el cliente.");
+            }
+            const gc = (k) => hc.indexOf(k) >= 0 ? String(cv[fc][hc.indexOf(k)]).trim() : "";
+            const cliN = gc("cliente");
+            const vendN = gc("vendedor") || eNom;
+            const correoVend = gc("correovendedor") || eMail;
+            const correoCli = gc("correocompras");
+            const oc = String(p.oc || "").trim().slice(0, 40);
+            if (oc === "") {
+                return nega("Escriba el número de la orden de compra.");
+            }
+            const cat = catalogoDe(no).concat(lisasCat());
+            const porC = new Map();
+            cat.forEach(x => { if (!porC.has(x.c.toUpperCase())) {
+                porC.set(x.c.toUpperCase(), x);
+            } });
+            const hoyIso = new Date(ahora - 6 * 3600000).toISOString().slice(0, 10);
+            const ents = (Array.isArray(p.entregas) ? p.entregas : []).slice(0, 80).map(e => ({ fecha: String(e.fecha || "").trim(), items: (Array.isArray(e.items) ? e.items : []).map(it => ({ c: String(it.c || "").trim(), q: Math.floor(Number(it.q) || 0) })).filter(it => it.q > 0 && porC.has(it.c.toUpperCase())) })).filter(e => /^\d{4}-\d{2}-\d{2}$/.test(e.fecha) && e.fecha >= hoyIso && e.items.length > 0);
+            if (ents.length === 0) {
+                return nega("Agregue al menos una entrega con fecha (de hoy en adelante) y productos.");
+            }
+            ents.sort((a, b) => a.fecha.localeCompare(b.fecha));
+            let maxOp = 0;
+            let maxF = 0;
+            const vacias = [];
+            for (let i = 1; i < pd.length; i++) {
+                const nop = Number(sv(i, "ocprog").replace(/\D/g, "")) || 0;
+                if (nop > maxOp) {
+                    maxOp = nop;
+                }
+                const f = sv(i, "folio");
+                if (f === "") {
+                    vacias.push(i);
+                    continue;
+                }
+                const nf = Number(f.replace(/\D/g, "")) || 0;
+                if (nf > maxF) {
+                    maxF = nf;
+                }
+            }
+            const op = "OP" + String(maxOp + 1).padStart(4, "0");
+            const ext = (String(p.archivo || "").match(/\.(pdf|png|jpg|jpeg|xlsx|xls|docx)$/i) || [""])[0].toLowerCase();
+            if (String(p.archivo || "") !== "") {
+                archivo = op + " - " + no + " - " + (oc.replace(/[^A-Za-z0-9 _-]/g, "").trim() || "OC") + (ext || ".pdf");
+            }
+            const fmt = (iso) => iso.slice(8, 10) + "/" + iso.slice(5, 7) + "/" + iso.slice(0, 4);
+            const mesesC = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+            const dias = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
+            const larga = (iso) => { const d = new Date(iso + "T12:00:00Z"); return dias[d.getUTCDay()] + " " + d.getUTCDate() + " " + mesesC[d.getUTCMonth()] + " " + d.getUTCFullYear(); };
+            const folios = [];
+            let usadas = 0;
+            let primera = -1;
+            ents.forEach((e, k) => {
+                const folio = "P" + String(maxF + 1 + k).padStart(4, "0");
+                folios.push(folio);
+                e.items.forEach(it => {
+                    const pr = porC.get(it.c.toUpperCase());
+                    const fila = pd[0].map(() => "");
+                    const pn = (col, v) => { const j = q(col); if (j >= 0) {
+                        fila[j] = v;
+                    } };
+                    pn("folio", folio);
+                    pn("fechasolicitud", fechaTxt);
+                    pn("nocliente", no);
+                    pn("cliente", cliN);
+                    pn("codigo", pr.c);
+                    pn("descripcion", pr.d);
+                    pn("cantidad", it.q);
+                    pn("unidad", pr.u.charAt(0).toUpperCase() + pr.u.slice(1));
+                    pn("fecharequerida", fmt(e.fecha));
+                    pn("occliente", oc);
+                    pn("comentarios", String(p.com || "").trim().slice(0, 300));
+                    pn("correocliente", correoCli);
+                    pn("vendedor", vendN);
+                    pn("correovendedor", correoVend);
+                    pn("estatus", "Recibido");
+                    pn("notasinternas", "OC programada " + op + " · entrega " + (k + 1) + " de " + ents.length + " · capturó " + eNom);
+                    pn("fechaentrega", fmt(e.fecha));
+                    pn("ocprog", op);
+                    if (usadas < vacias.length) {
+                        rgP.getRow(vacias[usadas]).setValues([fila]);
+                        pd[vacias[usadas]] = fila;
+                        if (primera < 0) {
+                            primera = vacias[usadas];
+                        }
+                        usadas++;
+                    }
+                    else {
+                        tP.addRow(-1, fila);
+                        pd.push(fila);
+                        if (primera < 0) {
+                            primera = pd.length - 1;
+                        }
+                    }
+                });
+            });
+            const td = "padding:9px 12px;border-bottom:1px solid #EEF1F5;font-size:13.5px;color:#111827;vertical-align:top";
+            const th = "padding:8px 12px;color:#7A8597;font-size:11px;font-weight:700;letter-spacing:1px;background:#F7F9FC;text-align:left";
+            const tabla = "<table width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"border:1px solid #EEF1F5;border-radius:10px\"><tr><td style=\"" + th + "\">ENTREGA</td><td style=\"" + th + "\">FOLIO</td><td style=\"" + th + "\">PRODUCTOS</td></tr>" + ents.map((e, k) => "<tr><td style=\"" + td + ";white-space:nowrap;font-weight:600\">" + larga(e.fecha) + "</td><td style=\"" + td + "\">" + folios[k] + "</td><td style=\"" + td + "\">" + e.items.map(it => { const pr = porC.get(it.c.toUpperCase()); return esc(pr.c) + " · " + num(it.q) + " " + esc(pr.u) + (it.q === 1 ? "" : "s"); }).join("<br>") + "</td></tr>").join("") + "</table>";
+            const cuerpoHtml = "<tr><td style=\"padding:0 28px;color:#374151;font-size:14px;line-height:1.55\"><p style=\"margin:0 0 12px\">Estimado equipo de <b style=\"color:#111827\">" + esc(cliN) + "</b>: recibimos su orden de compra <b>" + esc(oc) + "</b> y programamos estas entregas:</p>" + tabla + "<p style=\"margin:16px 0 0\">Si necesita mover alguna fecha o cantidad, responda este correo.</p></td></tr>";
+            const a = mandar(primera, "Calendario de entregas de su OC " + oc + " - " + cliN, cajaMail("Calendario de entregas confirmado", "ORDEN DE COMPRA " + esc(oc) + " · " + ents.length + " ENTREGAS", cuerpoHtml, vendN));
+            bitacora(eNo, eNom, accion, "OK", op + " · " + no + " · OC " + oc + " · " + ents.length + " entregas");
+            return finE({ ok: true, mensaje: op + ": " + ents.length + " entregas creadas (" + folios[0] + (folios.length > 1 ? "–" + folios[folios.length - 1] : "") + "). Calendario enviado a " + a + "." });
         }
         if (accion !== "datos") {
             const fs = filasDe(fo).filter(i => sv(i, "estatus").toLowerCase() !== "cancelado");
@@ -531,6 +686,10 @@ function main(wb, peticion, semilla) {
                 surt.forEach(i => { pon(i, "fechaentrega", fdm); pon(i, "estatus", "Programado"); pon(i, "avisoentrega", firma); });
                 const pend = fs.filter(i => antes(sv(i, "estatus")) || sv(i, "estatus").toLowerCase() === "por producir");
                 const cuerpoHtml = "<tr><td style=\"padding:0 28px;color:#374151;font-size:14px;line-height:1.55\"><p style=\"margin:0 0 10px\">Estimado equipo de <b style=\"color:#111827\">" + esc(cliN) + "</b>:</p><p style=\"margin:0 0 16px\">Su pedido <b>" + esc(fo) + "</b>" + (ocN ? " (OC " + esc(ocN) + ")" : "") + " está programado para entregarse el:</p><div style=\"background:#EAF1FA;border-left:4px solid #002856;padding:14px 18px;font-size:20px;font-weight:700;color:#002856;margin:0 0 18px\">" + esc(ft) + "</div>" + tablaMail(surt) + (pend.length ? "<p style=\"margin:14px 0 0;font-size:13px;color:#92400E\">Queda pendiente de este pedido: " + pend.map(i => esc(sv(i, "codigo")) + " " + num(Number(pd[i][q("cantidad")]) || 0) + " " + esc(sv(i, "unidad").toLowerCase())).join(", ") + ". Le avisaremos su fecha.</p>" : "") + "<p style=\"margin:18px 0 0\">Si necesita cambiar la fecha o la dirección de entrega, responda este correo y con gusto lo ajustamos.</p></td></tr>";
+                if (p.avisar === false) {
+                    bitacora(eNo, eNom, accion, "OK", fo + " · " + fdm + " · sin aviso");
+                    return finE({ ok: true, mensaje: fo + " programado para el " + ft + " (sin aviso al cliente)." });
+                }
                 const a = mandar(i0, "Entrega programada de su pedido " + fo + " - " + ft, cajaMail("Su entrega está programada", "ENTREGA PROGRAMADA · " + esc(fo), cuerpoHtml, vendN));
                 bitacora(eNo, eNom, accion, "OK", fo + " · " + fdm);
                 return finE({ ok: true, mensaje: fo + " programado para el " + ft + ". Aviso enviado a " + a + "." });
@@ -600,7 +759,9 @@ function main(wb, peticion, semilla) {
                     continue;
                 }
                 const no = sv(i, "nocliente");
-                g = { folio: f, no: no, cli: sv(i, "cliente"), oc: sv(i, "occliente"), vend: sv(i, "vendedor"), fs: fTxt(pd[i][q("fechasolicitud")]), fr: fTxt(pd[i][q("fecharequerida")]), com: sv(i, "comentarios"), venc: venc.get(no) === true, lib: sv(i, "liberadopor"), fe: sv(i, "fechaentrega") ? fTxt(pd[i][q("fechaentrega")]) : "", fac: "", pl: "", imp: "", guia: "", lin: [] };
+                const feR = pd[i][q("fechaentrega")];
+                const feM = typeof feR === "number" ? aMs(feR) : aMs(String(feR || ""));
+                g = { op: sv(i, "ocprog"), t: aMs(pd[i][q("fecharequerida")]), feIso: feM ? new Date(feM).toISOString().slice(0, 10) : "", folio: f, no: no, cli: sv(i, "cliente"), oc: sv(i, "occliente"), vend: sv(i, "vendedor"), fs: fTxt(pd[i][q("fechasolicitud")]), fr: fTxt(pd[i][q("fecharequerida")]), com: sv(i, "comentarios"), venc: venc.get(no) === true, lib: sv(i, "liberadopor"), fe: sv(i, "fechaentrega") ? fTxt(pd[i][q("fechaentrega")]) : "", fac: "", pl: "", imp: "", guia: "", lin: [] };
                 grupos.set(f, g);
                 orden.push(f);
             }
@@ -648,8 +809,59 @@ function main(wb, peticion, semilla) {
                 prodR.push({ c: String(r[cq("codigo")]), cli: String(r[cq("cliente")]), med: String(r[cq("medida")]), disp: Number(r[cq("disponibletarimas")]) || 0, min: Number(r[cq("mintarimas")]) || 0, max: Number(r[cq("maxtarimas")]) || 0, tar: Number(r[cq("producirtarimas")]) || 0, cajas: Number(r[cq("producircajas")]) || 0, bolsas: Number(r[cq("producirbolsas")]) || 0 });
             }
         }
+        const resE = { ok: true, eq: true, nombre: eNom, area: String(eqv[ei][2]).trim(), modoPrueba: modoPrueba, pedidos: peds, prod: prodR, actu: actu, hoy: hoyC };
+        if (puede("venta") || puede("cobranza")) {
+            const cls = [];
+            for (let i = 1; i < cv.length; i++) {
+                const no = String(cv[i][hc.indexOf("nocliente")]).trim();
+                if (no === "") {
+                    continue;
+                }
+                cls.push({ no: no, cli: String(cv[i][hc.indexOf("cliente")]).trim(), vend: hc.indexOf("vendedor") >= 0 ? String(cv[i][hc.indexOf("vendedor")]).trim() : "", prods: catalogoDe(no) });
+            }
+            cls.sort((a, b) => a.cli.localeCompare(b.cli));
+            resE.clientes = cls;
+            resE.lisas = lisasCat();
+            const ops = new Map();
+            const proxT = new Map();
+            for (let i = 1; i < pd.length; i++) {
+                const op = sv(i, "ocprog");
+                if (op === "") {
+                    continue;
+                }
+                let o = ops.get(op);
+                if (!o) {
+                    o = { op: op, no: sv(i, "nocliente"), cli: sv(i, "cliente"), oc: sv(i, "occliente"), total: 0, hechas: 0, prox: "", folios: [] };
+                    ops.set(op, o);
+                }
+                const f = sv(i, "folio");
+                if (o.folios.indexOf(f) >= 0) {
+                    continue;
+                }
+                o.folios.push(f);
+                const x = sv(i, "estatus").toLowerCase();
+                if (x === "cancelado") {
+                    continue;
+                }
+                o.total++;
+                if (x === "embarcado" || x === "entregado") {
+                    o.hechas++;
+                }
+                else {
+                    const t = aMs(pd[i][q("fecharequerida")]);
+                    if (t && t < (proxT.get(op) || 9e15)) {
+                        proxT.set(op, t);
+                        o.prox = fTxt(pd[i][q("fecharequerida")]);
+                    }
+                }
+            }
+            const lo = [];
+            ops.forEach(v => { lo.push(v); });
+            lo.sort((a, b) => b.op.localeCompare(a.op));
+            resE.ops = lo.slice(0, 100);
+        }
         bitacora(eNo, eNom, accion, "OK", "");
-        return finE({ ok: true, eq: true, nombre: eNom, area: String(eqv[ei][2]).trim(), modoPrueba: modoPrueba, pedidos: peds, prod: prodR, actu: actu, hoy: hoyC });
+        return finE(resE);
     }
     const tc = wb.getTable("TablaContactosInv");
     const cv = tc.getRange().getValues();
@@ -948,7 +1160,7 @@ function main(wb, peticion, semilla) {
     const tP = wb.getTable("TablaPedidos");
     {
         const hh = tP.getHeaderRowRange().getValues()[0].map(x => String(x).trim().toLowerCase());
-        ["CantidadSurtida", "FechaSurtido", "SurtidoPor", "FechaEntrega", "AvisoEntrega", "LiberadoPor", "PackingList", "Factura", "DocsImpresos"].forEach(c => { if (hh.indexOf(c.toLowerCase()) < 0) {
+        ["CantidadSurtida", "FechaSurtido", "SurtidoPor", "FechaEntrega", "AvisoEntrega", "LiberadoPor", "PackingList", "Factura", "DocsImpresos", "OCProg"].forEach(c => { if (hh.indexOf(c.toLowerCase()) < 0) {
             tP.addColumn(-1, undefined, c);
         } });
     }

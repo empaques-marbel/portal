@@ -163,6 +163,11 @@ export class Marbel extends DurableObject {
     let datos;
     try { datos = JSON.parse(portalApi(crearLibro(est, () => {}), JSON.stringify({ accion: "datos", c: pet.c, s: pet.s }), "0".repeat(64)).respuesta); } catch (e) { return { ok: false, error: "interno" }; }
     if (!datos.ok) return datos;
+    if (datos.eq) {
+      const c = (datos.clientes || []).find((x) => x.no === String(pet.no || ""));
+      if (!c) return { ok: false, error: "ia", mensaje: "Elija primero el cliente." };
+      datos = { ok: true, no: "EQ:" + c.no, productos: c.prods.concat(datos.lisas || []) };
+    }
     const hoy = new Date().toISOString().slice(0, 10);
     this.usoIA = this.usoIA && this.usoIA.dia === hoy ? this.usoIA : { dia: hoy, n: {} };
     const n = (this.usoIA.n[datos.no] || 0) + 1; this.usoIA.n[datos.no] = n;
