@@ -438,7 +438,7 @@ function main(wb, peticion, semilla) {
         } return out; };
         const lisasCat = () => { const out = []; for (let i = 1; i < evE.length; i++) {
             const c = String(evE[i][eCodE]).trim();
-            if (!/^(LK|LB|LOC)/i.test(c)) {
+            if (!/^(LK|LB)/i.test(c)) {
                 continue;
             }
             const nomL = String(evE[i][eNomE]).trim();
@@ -1186,7 +1186,7 @@ function main(wb, peticion, semilla) {
         for (let i = 1; i < ev.length; i++) {
             const c = String(ev[i][eCod]).trim();
             const cu = c.toUpperCase();
-            if (!/^(LK|LB|LOC)/.test(cu) || asig.has(cu)) {
+            if (!/^(LK|LB)/.test(cu) || asig.has(cu)) {
                 continue;
             }
             const nomL = String(ev[i][eNom]).trim();
