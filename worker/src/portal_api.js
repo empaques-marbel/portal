@@ -438,11 +438,11 @@ function main(wb, peticion, semilla) {
         } return out; };
         const lisasCat = () => { const out = []; for (let i = 1; i < evE.length; i++) {
             const c = String(evE[i][eCodE]).trim();
-            if (!/^(LK|LB)/i.test(c)) {
+            if (!/^LK/i.test(c)) {
                 continue;
             }
             const nomL = String(evE[i][eNomE]).trim();
-            if (!/bolsa/i.test(nomL) || /bobina|^\s*caja/i.test(nomL) || /^[^,]{3,40},\s*(bolsa|caja|papeleta)/i.test(nomL)) {
+            if (!/super|gut+y|delivery|lunch/i.test(nomL) || !/bolsa/i.test(nomL) || /bobina|^\s*caja/i.test(nomL) || /^[^,]{3,40},\s*(bolsa|caja|papeleta)/i.test(nomL)) {
                 continue;
             }
             out.push({ c: c, d: nomL, u: String(evE[i][eUnE]).trim().toLowerCase() || "caja", f: 0 });
@@ -1186,11 +1186,11 @@ function main(wb, peticion, semilla) {
         for (let i = 1; i < ev.length; i++) {
             const c = String(ev[i][eCod]).trim();
             const cu = c.toUpperCase();
-            if (!/^(LK|LB)/.test(cu) || asig.has(cu)) {
+            if (!/^LK/.test(cu) || asig.has(cu)) {
                 continue;
             }
             const nomL = String(ev[i][eNom]).trim();
-            if (!/bolsa/i.test(nomL) || /bobina|^\s*caja/i.test(nomL) || /^[^,]{3,40},\s*(bolsa|caja|papeleta)/i.test(nomL)) {
+            if (!/super|gut+y|delivery|lunch/i.test(nomL) || !/bolsa/i.test(nomL) || /bobina|^\s*caja/i.test(nomL) || /^[^,]{3,40},\s*(bolsa|caja|papeleta)/i.test(nomL)) {
                 continue;
             }
             const v = eBal >= 0 ? Number(ev[i][eBal]) : Number(ev[i][eInv]);
