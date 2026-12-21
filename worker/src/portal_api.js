@@ -445,7 +445,7 @@ function main(wb, peticion, semilla) {
             if (!/super|gut+y|delivery|lunch/i.test(nomL) || /encerad/i.test(nomL) || !/bolsa/i.test(nomL) || /bobina|^\s*caja/i.test(nomL) || /^[^,]{3,40},\s*(bolsa|caja|papeleta)/i.test(nomL)) {
                 continue;
             }
-            out.push({ c: c, d: nomL, u: String(evE[i][eUnE]).trim().toLowerCase() || "caja", f: 0 });
+            out.push({ c: c, d: nomL, u: "caja", f: 0 });
         } out.sort((a, b) => a.d.localeCompare(b.d)); return out; };
         if (accion === "ocprog") {
             const no = String(p.no || "").trim();
@@ -1198,7 +1198,7 @@ function main(wb, peticion, semilla) {
                 continue;
             }
             asig.add(cu);
-            lisas.push({ c: c, d: nomL, disp: Math.floor(v), u: String(ev[i][eUn]).trim().toLowerCase() || "paquete", lisa: true });
+            lisas.push({ c: c, d: nomL, disp: Math.floor(v), u: "caja", lisa: true });
         }
         lisas.sort((a, b) => a.d.localeCompare(b.d));
         lisas.forEach(x => { prods.push(x); });
