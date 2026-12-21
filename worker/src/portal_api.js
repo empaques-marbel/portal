@@ -442,7 +442,7 @@ function main(wb, peticion, semilla) {
                 continue;
             }
             const nomL = String(evE[i][eNomE]).trim();
-            if (!/super|gut+y|delivery|lunch/i.test(nomL) || !/bolsa/i.test(nomL) || /bobina|^\s*caja/i.test(nomL) || /^[^,]{3,40},\s*(bolsa|caja|papeleta)/i.test(nomL)) {
+            if (!/super|gut+y|delivery|lunch/i.test(nomL) || /encerad/i.test(nomL) || !/bolsa/i.test(nomL) || /bobina|^\s*caja/i.test(nomL) || /^[^,]{3,40},\s*(bolsa|caja|papeleta)/i.test(nomL)) {
                 continue;
             }
             out.push({ c: c, d: nomL, u: String(evE[i][eUnE]).trim().toLowerCase() || "caja", f: 0 });
@@ -1190,7 +1190,7 @@ function main(wb, peticion, semilla) {
                 continue;
             }
             const nomL = String(ev[i][eNom]).trim();
-            if (!/super|gut+y|delivery|lunch/i.test(nomL) || !/bolsa/i.test(nomL) || /bobina|^\s*caja/i.test(nomL) || /^[^,]{3,40},\s*(bolsa|caja|papeleta)/i.test(nomL)) {
+            if (!/super|gut+y|delivery|lunch/i.test(nomL) || /encerad/i.test(nomL) || !/bolsa/i.test(nomL) || /bobina|^\s*caja/i.test(nomL) || /^[^,]{3,40},\s*(bolsa|caja|papeleta)/i.test(nomL)) {
                 continue;
             }
             const v = eBal >= 0 ? Number(ev[i][eBal]) : Number(ev[i][eInv]);
